@@ -1,0 +1,7 @@
+node_modules/
+.cache/
+site/
+data/odds.json
+reports/backtest.json
+.claude/
+*.tmp

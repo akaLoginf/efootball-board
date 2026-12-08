@@ -1,0 +1,13 @@
+[
+  {
+    "home": "hit",
+    "away": "Maki",
+    "startsAt": "2026-12-07T20:46:00Z",
+    "odds": { "home": 2.3, "draw": 4.2, "away": 2.55 },
+    "bookmaker": "example"
+  },
+  {
+    "matchId": 2419430,
+    "odds": { "home": 2.05, "draw": 4.5, "away": 2.9 }
+  }
+]

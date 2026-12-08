@@ -1,0 +1,119 @@
+# eFootball Picks
+
+A feed of upcoming ESportsBattle eFootball matches. Each row shows the pick with its fair odds, the 1X2 probabilities, the H2H W-D-L record and a confidence tier. Picks are settled as WON/LOST once the result is in. The page refreshes itself.
+
+The live board is published to GitHub Pages by a scheduled GitHub Action (see [Deployment](#deployment)).
+
+Needs Node 20 or later. There are no npm dependencies.
+
+```
+npm start            # http://localhost:3000
+npm run build:static # build site/ (static page + board.json), as CI does
+npm run board        # one-off board printed to the terminal
+npm run inspect      # probe every ESportsBattle endpoint and print its JSON shape
+npm test             # unit tests
+npm run backtest     # walk-forward backtest + weight tuning -> reports/backtest.md
+```
+
+## Layout
+
+```
+src/schema.js                  Provider-neutral types (Match, Result, WDL, Probs, Odds, BoardRow) and normalizers
+src/lib/http.js                JSON client: TTL cache, in-flight de-dupe, token-bucket rate limit, concurrency cap, timeout, retry/backoff
+src/lib/h2h-store.js           Incremental H2H store persisted to .cache/h2h-store.json
+src/providers/esportsbattle.js Direct football.esportsbattle.com JSON API
+src/providers/betsapi.js       BetsAPI provider + odds (untested, needs token)
+src/providers/index.js         Provider/odds-source factory, odds file, cross-provider fixture matching
+src/engine/h2h.js              W-D-L tallies, recency decay
+src/engine/probability.js      Laplace smoothing, form model, blend, de-vig (multiplicative/power/Shin), prediction
+src/lib/picks.js               Picks ledger: stores pre-kickoff picks, settles WON/LOST/VOID
+src/lib/file-store.js          Disk cache for finished tournaments
+src/pipeline.js                fixtures -> H2H + form + odds -> board rows
+src/build-static.js            One-shot build to site/ for static hosting
+src/backtest/                  dataset download, walk-forward samples, scoring rules, tuner/report CLI
+server.js                      Background refresher + GET /api/board + static UI
+public/                        Dashboard (vanilla JS, no build step)
+```
+
+## ESportsBattle endpoints
+
+Taken from the site's own front-end bundle. All are public `GET`s that return JSON.
+
+| Endpoint | Returns |
+|---|---|
+| `/api/tournaments/nearest-matches` | next ~15 fixtures across all arenas |
+| `/api/tournaments?page=N&dateFrom=2026-12-07T18:00:00Z` | tournaments starting at/after `dateFrom` (20/page) |
+| `/api/tournaments/:id/matches` | every match of a tournament, with scores |
+| `/api/tournaments/:id/results` | standings |
+| `/api/participants/:nick` | career `totalWin/totalDraw/totalLose` |
+| `/api/participants/:nick/tournaments?page=N` | player's tournaments, newest first (10/page) |
+| `/api/participants/:a/compare/:b/matches?page=N` | H2H meetings, newest first (10/page) |
+| `/api/statuses` | status ids: match 1 planned, 2 started, 3 finished, 4 canceled, 5 ready to finish |
+
+Notes:
+
+- `participant1.id` / `participant2.id` are per-tournament entry ids. They change every tournament, so everything keys on the **nickname**.
+- Some responses take several seconds. The first build is slow; after that the caches make refreshes cheap.
+- H2H history loads progressively, `H2H_PAGES_PER_SYNC` pages (10 meetings each) per refresh, and is stored on disk. A `+` after the record means older meetings are still loading. Once a pair is complete, a refresh costs one request.
+
+## Model
+
+For home player A vs away player B:
+
+1. **Player rates**: recent W/D/L from A's last `FORM_TOURNAMENTS` tournaments (recency-weighted), shrunk toward the career rate with `FORM_PRIOR_STRENGTH` pseudo-matches.
+2. **Form estimate**: `P1 = (A.win + B.loss)/2`, `PX = (A.draw + B.draw)/2`, `P2 = (B.win + A.loss)/2`.
+3. **H2H estimate**: Laplace smoothing of the recency-weighted record, `(count + α) / (n + 3α)`.
+4. **Blend**: H2H weight `= H2H_MAX_WEIGHT · n / (n + H2H_HALF_SATURATION)`. It grows with sample size and caps out.
+5. **Calibration**: `p^SHARPNESS`, renormalized. The backtest found the plain blend under-confident.
+6. **Odds** (optional): de-vig with `DEVIG_METHOD`, then `final = MARKET_WEIGHT · market + (1 − MARKET_WEIGHT) · model`.
+7. **Badge**: `PREDICTION_MODE=max` shows the most likely outcome. `edge` shows the outcome where the model most exceeds the market (≥ `MIN_EDGE`) and falls back to max.
+
+## Backtest
+
+```
+npm run backtest                         # 10 days, 3 warm-up days, tune on first 60%, report on last 40%
+npm run backtest -- --days 21 --warmup 5 --no-tune
+```
+
+1. Downloads every finished match in the window. Finished tournaments are cached in `.cache/backtest/`, so reruns only fetch new ones.
+2. Replays them in time order. Each match is predicted only from results before its kickoff; simultaneous kickoffs can't see each other.
+3. Grid-searches the model weights on the earlier slice (minimizing log loss) and scores everything on the later slice. Tuning never sees that later slice.
+4. Writes `reports/backtest.md` and `reports/backtest.json`, which contain:
+   - log loss, Brier, RPS, accuracy and calibration error for the current defaults, the tuned config and baselines (uniform, base rates, form only, H2H only);
+   - a calibration table;
+   - the tuned parameters as env vars.
+
+Odds blending isn't covered, because the data has no historical odds.
+
+## The feed
+
+- **Day groups** (`TUE 8 DEC`) list upcoming matches. The header shows the number of high-confidence picks, or the number of +EV picks when odds are loaded. Click a header to collapse the group; the choice is remembered.
+- **Left:** kickoff time, `Team (Player) vs Team (Player)`, then the tournament and the H2H W-D-L (`+` while older meetings are still loading).
+- **Middle:** the pick (`… To Win` or `Draw`) with its fair odds `@1/p` in gold, or the bookmaker price when odds are loaded. Below it, the full 1X2 breakdown.
+- **Right:** the tier pill (`HIGH` ≥ 55%, `PICK` ≥ 45%, `LEAN` below) and a metric. Without odds the metric is the pick's margin over the next most likely outcome; with odds it is the expected value against the bookmaker price.
+- **Results:** picks from the last 12 hours, settled from the final score: `WON` / `LOST` / `VOID`. With odds, flat 1-unit P/L is shown; without odds, the score and hit rate.
+
+## Deployment
+
+`.github/workflows/board.yml` runs every 10 minutes (GitHub often starts scheduled runs late) and on every push to `main`:
+
+1. Restores `.cache/` (H2H history, finished tournaments, picks ledger, last good board) from the Actions cache.
+2. Runs the unit tests.
+3. Runs `src/build-static.js`, which writes `site/` and `site/board.json`.
+4. Saves `.cache/` and deploys `site/` to GitHub Pages.
+
+If a build fails (API down, Cloudflare challenge), the last good board is published again with an error banner, and the run is marked failed so GitHub notifies you. Start a run by hand from the Actions tab (**Build board → Run workflow**).
+
+To add odds in CI, store `BETSAPI_TOKEN` as a repository secret and pass it in the workflow's `env:` together with `ODDS_SOURCE=betsapi`.
+
+## Odds
+
+- `ODDS_SOURCE=file`: put odds in `data/odds.json` (see `data/odds.example.json`). The file is re-read on change.
+- `ODDS_SOURCE=betsapi BETSAPI_TOKEN=… BETSAPI_LEAGUE_IDS=…`: pulls bet365 1X2 from BetsAPI and matches fixtures by nickname pair and kickoff (±15 min).
+- `PROVIDER=betsapi`: uses BetsAPI for fixtures and H2H too (H2H is limited to its last 20 meetings).
+
+## Config (env vars)
+
+`PORT` 3000 · `REFRESH_SEC` 30 · `HORIZON_MIN` 75 · `RATE_PER_SEC` 6 · `HTTP_CONCURRENCY` 8 · `HTTP_TIMEOUT_MS` 20000 · `H2H_MAX_PAGES` 60 · `H2H_PAGES_PER_SYNC` 4 · `FORM_TOURNAMENTS` 4 · `LAPLACE_ALPHA` 2 · `H2H_HALF_LIFE_DAYS` 120 · `FORM_HALF_LIFE_DAYS` 3 · `FORM_PRIOR_STRENGTH` 25 · `H2H_MAX_WEIGHT` 0.8 · `H2H_HALF_SATURATION` 60 · `SHARPNESS` 1.2 · `DEVIG_METHOD` power · `MARKET_WEIGHT` 0.65 · `PREDICTION_MODE` max · `MIN_EDGE` 0.02
+
+In the browser, `?lang=pt-BR` switches number and time formatting (e.g. `18,4%`).
