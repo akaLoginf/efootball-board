@@ -11,6 +11,21 @@ const SETTLE_AFTER_MS = 12 * 60_000; // eFootball games last about 10-12 minutes
 const GIVE_UP_MS = 4 * 3600_000; // no result 4h after kickoff: drop it
 const KEEP_MS = 24 * 3600_000;
 
+/** Won/lost/void counts, hit rate and flat-stake units over settled picks. */
+export function summarize(settled) {
+  const won = settled.filter((p) => p.result === 'won').length;
+  const lost = settled.filter((p) => p.result === 'lost').length;
+  const priced = settled.filter((p) => p.units != null && p.result !== 'void');
+  return {
+    won,
+    lost,
+    void: settled.filter((p) => p.result === 'void').length,
+    hitRate: won + lost ? won / (won + lost) : null,
+    units: priced.length ? Math.round(priced.reduce((s, p) => s + p.units, 0) * 100) / 100 : null,
+    pricedCount: priced.length,
+  };
+}
+
 export class PicksLedger {
   constructor(path) {
     this.path = path;
@@ -97,17 +112,12 @@ export class PicksLedger {
   }
 
   summary(settled) {
-    const won = settled.filter((p) => p.result === 'won').length;
-    const lost = settled.filter((p) => p.result === 'lost').length;
-    const priced = settled.filter((p) => p.units != null && p.result !== 'void');
-    return {
-      won,
-      lost,
-      void: settled.filter((p) => p.result === 'void').length,
-      hitRate: won + lost ? won / (won + lost) : null,
-      units: priced.length ? priced.reduce((s, p) => s + p.units, 0) : null,
-      pricedCount: priced.length,
-    };
+    return summarize(settled);
+  }
+
+  /** Every settled pick still in the ledger (the last 24 h), for the history archive. */
+  settledAll() {
+    return [...this.picks.values()].filter((p) => p.result);
   }
 
   async save() {

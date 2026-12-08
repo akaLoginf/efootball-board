@@ -31,6 +31,7 @@ src/engine/probability.js      Laplace smoothing, form model, blend, de-vig (mul
 src/engine/ratings.js          Goal-based player ratings (online Poisson attack/defence model)
 src/lib/ratings-loader.js      Replays the last RATINGS_DAYS of finished matches into ratings for the live board
 src/lib/picks.js               Picks ledger: stores pre-kickoff picks, settles WON/LOST/VOID
+src/lib/history.js             Permanent results archive: .cache/history/YYYY-MM-DD.json + index.json
 src/lib/file-store.js          Disk cache for finished tournaments
 src/pipeline.js                fixtures -> H2H + form + odds -> board rows
 src/build-static.js            One-shot build to site/ for static hosting
@@ -106,7 +107,9 @@ Odds blending isn't covered, because the data has no historical odds.
 - **Left:** kickoff time, `Team (Player) vs Team (Player)`, then the tournament and the H2H W-D-L (`+` while older meetings are still loading).
 - **Middle:** the pick (`… To Win` or `Draw`) with its fair odds `@1/p` in gold, or the bookmaker price when odds are loaded. Below it, the full 1X2 breakdown.
 - **Right:** the tier pill (`HIGH` ≥ 55%, `PICK` ≥ 45%, `LEAN` below) and a metric. Without odds the metric is the pick's margin over the next most likely outcome; with odds it is the expected value against the bookmaker price.
-- **Results:** picks from the last 12 hours, settled from the final score: `WON` / `LOST` / `VOID`. With odds, flat 1-unit P/L is shown; without odds, the score and hit rate.
+- **Results:** the latest 60 settled picks from the last 12 hours: `WON` / `LOST` / `VOID`, with the final score. With odds, flat 1-unit P/L is shown; without odds, the score and hit rate.
+- **Daily record:** the full win-loss record of each of the last 14 days. Click a day for every pick of that day.
+- **Results page** (`history.html`): every settled pick of a day, its record by confidence tier, and every archived day. Days run midnight to midnight in the publishing device's time zone.
 
 ## Deployment
 
@@ -117,6 +120,8 @@ Setup for a Raspberry Pi / Linux, an Android phone (Termux) or a Windows PC: **[
 - `npm run publish:board`: build and publish once (for a systemd timer, cron or Task Scheduler).
 - `npm run publish:loop`: build and publish every `PUBLISH_INTERVAL_MIN` minutes, forever.
 - `.github/workflows/ci.yml`: runs the unit tests on every push. It does not build or deploy.
+
+Every settled pick is archived on the device in `.cache/history/` (one file per day, kept forever) and published with the site under `history/`. Back that folder up if the device's disk is wiped; the published copy on the `gh-pages` branch also has every day.
 
 If a build fails (API down, Cloudflare challenge), the last good board is published again with an error banner. If the device stops publishing, the page shows a "built N minutes ago" warning after 45 minutes.
 

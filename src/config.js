@@ -40,6 +40,8 @@ export function loadConfig(env = process.env) {
     },
     tournamentCachePath: env.TOURNAMENT_CACHE || '.cache/finished-tournaments.json',
     picksPath: env.PICKS_STORE || '.cache/picks.json',
+    historyDir: env.HISTORY_DIR || '.cache/history', // every settled pick, one file per day (kept forever)
+    historyDays: num(env.HISTORY_DAYS, 14), // daily records shown on the main page
     settledWindowHours: num(env.SETTLED_WINDOW_HOURS, 12), // how far back the results section reaches
 
     form: {

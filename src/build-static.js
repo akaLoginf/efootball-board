@@ -10,6 +10,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig } from './config.js';
+import { PicksHistory } from './lib/history.js';
 import { PicksLedger } from './lib/picks.js';
 import { buildBoard } from './pipeline.js';
 import { createOddsSource, createProvider } from './providers/index.js';
@@ -51,9 +52,12 @@ async function main() {
     await ledger.record(res.rows);
     await ledger.settle(provider);
     await ledger.save();
+    const history = new PicksHistory(cfg.historyDir);
+    await history.archive(ledger.settledAll());
     payload = {
       ...res,
       ...ledger.snapshot(cfg.settledWindowHours * 3600_000),
+      history: await history.days(cfg.historyDays),
       static: true,
       building: false,
       lastError: null,
@@ -68,6 +72,10 @@ async function main() {
     console.error(`::error::board build failed: ${e.message}`);
   }
   await writeFile(join(OUT, 'board.json'), JSON.stringify(payload));
+  // Results history pages read these files directly.
+  await cp(cfg.historyDir, join(OUT, 'history'), { recursive: true }).catch((e) => {
+    if (e.code !== 'ENOENT') console.warn(`history not copied: ${e.message}`);
+  });
   await provider.flush?.().catch(() => {});
   if (failed) process.exitCode = 1;
 }

@@ -7,6 +7,7 @@ import http from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from './src/config.js';
+import { PicksHistory } from './src/lib/history.js';
 import { PicksLedger } from './src/lib/picks.js';
 import { buildBoard } from './src/pipeline.js';
 import { createOddsSource, createProvider } from './src/providers/index.js';
@@ -15,7 +16,9 @@ const cfg = loadConfig();
 const provider = createProvider(cfg);
 const oddsSource = createOddsSource(cfg, provider);
 const ledger = new PicksLedger(cfg.picksPath);
+const history = new PicksHistory(cfg.historyDir);
 const PUBLIC = resolve(fileURLToPath(new URL('./public', import.meta.url)));
+const HISTORY = resolve(cfg.historyDir);
 
 const state = {
   generatedAt: null,
@@ -27,6 +30,7 @@ const state = {
   rows: new Map(),
   settled: [],
   record: null,
+  history: [],
 };
 
 const pendingRow = (m) => ({
@@ -69,6 +73,8 @@ async function refresh() {
     await ledger.settle(provider);
     await ledger.save().catch((e) => console.warn(`[picks] save failed: ${e.message}`));
     Object.assign(state, ledger.snapshot(cfg.settledWindowHours * 3600_000));
+    await history.archive(ledger.settledAll()).catch((e) => console.warn(`[history] archive failed: ${e.message}`));
+    state.history = await history.days(cfg.historyDays);
     console.log(`[board] ${res.rows.length} rows in ${res.buildMs}ms`, provider.http?.stats ?? '');
   } catch (e) {
     state.lastError = e.message;
@@ -94,8 +100,17 @@ function sendJson(res, code, body) {
 }
 
 async function serveStatic(req, res, pathname) {
-  const file = resolve(join(PUBLIC, decodeURIComponent(pathname === '/' ? '/index.html' : pathname)));
-  if (file !== PUBLIC && !file.startsWith(PUBLIC + sep)) return sendJson(res, 403, { error: 'forbidden' });
+  // /history/* comes from the results archive, everything else from public/.
+  const isHistory = pathname.startsWith('/history/');
+  const root = isHistory ? HISTORY : PUBLIC;
+  const rel = isHistory ? pathname.slice('/history'.length) : pathname === '/' ? '/index.html' : pathname;
+  let file;
+  try {
+    file = resolve(join(root, decodeURIComponent(rel)));
+  } catch {
+    return sendJson(res, 400, { error: 'bad path' });
+  }
+  if (file !== root && !file.startsWith(root + sep)) return sendJson(res, 403, { error: 'forbidden' });
   try {
     const s = await stat(file);
     if (!s.isFile()) throw new Error('not a file');
@@ -122,6 +137,7 @@ const server = http.createServer(async (req, res) => {
       rows: state.order.map((id) => state.rows.get(id)).filter(Boolean),
       settled: state.settled,
       record: state.record,
+      history: state.history,
     });
   }
   if (pathname === '/api/health') return sendJson(res, 200, { ok: true, http: provider.http?.stats ?? null });
