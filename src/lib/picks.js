@@ -26,6 +26,38 @@ export function summarize(settled) {
   };
 }
 
+// A pick counts in the record only at PICK tier or above (probability >= 45%).
+// Below that (LEAN) the page shows it as "no pick". Keep in step with TIER_PICK in public/render.js.
+export const CONFIDENT_MIN = 0.45;
+const r2 = (x) => Math.round(x * 100) / 100;
+
+/** Probability the model gave its own pick. */
+export const pickProb = (p) => p.probs?.[PICK_KEY[p.pick]] ?? null;
+export const isConfident = (p) => (pickProb(p) ?? 0) >= CONFIDENT_MIN;
+
+/**
+ * Record of one day for the results pages: confident picks only, plus units at
+ * fair odds (flat 1u at 1 / probability). At fair odds a perfectly calibrated
+ * model averages 0% ROI, so the sign says whether picks won more or less often
+ * than the model claimed. Not bookmaker profit.
+ */
+export function daySummary(picks) {
+  const conf = picks.filter(isConfident);
+  const lean = picks.filter((p) => !isConfident(p));
+  const decided = conf.filter((p) => p.result === 'won' || p.result === 'lost');
+  const fairUnits = decided.reduce((a, p) => a + (p.result === 'won' ? 1 / pickProb(p) - 1 : -1), 0);
+  const leanSum = summarize(lean);
+  return {
+    ...summarize(conf),
+    n: conf.length,
+    fairUnits: r2(fairUnits),
+    roi: decided.length ? Math.round((fairUnits / decided.length) * 1e4) / 1e4 : null,
+    lean: { won: leanSum.won, lost: leanSum.lost },
+    total: picks.length,
+    v: 2,
+  };
+}
+
 export class PicksLedger {
   constructor(path) {
     this.path = path;

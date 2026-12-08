@@ -116,42 +116,145 @@ export function midZone(r, info) {
   </div>`;
 }
 
+// --------------------------------------------------------- settled picks --
+// The record counts confident picks only (PICK tier and up, p >= 45%). LEAN
+// picks are shown as "No pick" and kept out of it. Units are a flat 1u stake at
+// the bookmaker price when odds were loaded, otherwise at the fair price
+// (1 / probability): a calibration check, where a perfectly calibrated model
+// averages 0% ROI. Mirrors daySummary() in src/lib/picks.js.
+
+const OUTCOME_LABEL = { home: '1', draw: 'X', away: '2' };
+export const outcomeOf = (s) =>
+  !s.score ? null : s.score.home > s.score.away ? 'home' : s.score.home < s.score.away ? 'away' : 'draw';
+export const isConfident = (s) => (pickInfo(s)?.p ?? 0) >= TIER_PICK;
+/** 1u result of a settled confident pick: bookmaker price if known, else fair price. */
+export function unitsOf(s) {
+  if (s.result !== 'won' && s.result !== 'lost') return 0;
+  if (s.units != null) return s.units;
+  const info = pickInfo(s);
+  return s.result === 'won' ? 1 / info.p - 1 : -1;
+}
+
 export function settledRow(s) {
   const info = pickInfo(s);
-  const score = s.score ? `FT <b>${s.score.home}-${s.score.away}</b>` : '';
-  const pill =
-    s.result === 'won' ? '<span class="pill">Won</span>' : s.result === 'lost' ? '<span class="pill red">Lost</span>' : '<span class="pill slate">Void</span>';
-  const metric =
-    s.units != null
-      ? `<span class="metric ${s.units < 0 ? 'neg' : ''}">${signed(s.units, 2)}u</span>`
-      : s.score
-        ? `<span class="metric ${s.result === 'lost' ? 'neg' : ''}">${s.score.home}-${s.score.away}</span>`
-        : '<span class="metric neutral">–</span>';
-  return `<article class="row settled ${s.result}" data-id="${esc(s.id)}" title="${esc(tooltip(s, info))}">
-    ${leftZone(s, score)}${midZone(s, info)}
-    <div class="z-right">${pill}${metric}<span class="hint">${ICON.lock}settled</span></div>
+  const conf = isConfident(s);
+  const actual = outcomeOf(s);
+  const p = s.probs;
+  const part = (k) => {
+    const txt = `${OUTCOME_LABEL[k]}: ${pct(p[k])}`;
+    return k === actual ? `<b class="actual" title="What happened">${txt}</b>` : txt;
+  };
+  const u = conf && (s.result === 'won' || s.result === 'lost') ? unitsOf(s) : null;
+  const units = u != null ? `${DOT}<span class="u ${u < 0 ? 'neg' : ''}">${signed(u, 2)}u</span>` : '';
+  const pill = s.result === 'void'
+    ? '<span class="pill slate">Void</span>'
+    : !conf
+      ? '<span class="pill slate" title="Under 45%: not counted in the record">No pick</span>'
+      : s.result === 'won'
+        ? '<span class="pill">Won</span>'
+        : '<span class="pill red">Lost</span>';
+  const score = s.score ? `<span class="score ${conf ? s.result : ''}">${s.score.home}-${s.score.away}</span>` : '';
+  const h2h = s.h2h ? `${DOT}H2H <b>${s.h2h.w}-${s.h2h.d}-${s.h2h.l}</b>` : '';
+  return `<article class="row settled compact ${s.result}${conf ? '' : ' lean'}" data-id="${esc(s.id)}" title="${esc(tooltip(s, info))}">
+    <div class="z-left">
+      <span class="time">${timeFmt.format(new Date(s.startsAt))}</span>
+      <div class="stack">
+        <div class="title">${side(s.home)}<span class="vs">vs</span>${side(s.away)}</div>
+        <div class="sub">${esc(tournamentName(s))}${h2h}</div>
+      </div>
+    </div>
+    <div class="z-mid">
+      <div class="title">${info ? `${info.label}<span class="gold">@${oddsFmt.format(info.price)}</span>` : '–'}</div>
+      <div class="sub">${p ? `${part('home')}${DOT}${part('draw')}${DOT}${part('away')}` : ''}${units}</div>
+    </div>
+    <div class="z-right">${score}${pill}</div>
   </article>`;
 }
 
-/** Record over settled picks: { won, lost, void, hit, units }. */
+/**
+ * Record over settled picks (confident only), with per-tier records, units,
+ * ROI and the current streak (newest first input).
+ */
 export function tally(settled) {
-  const won = settled.filter((s) => s.result === 'won').length;
-  const lost = settled.filter((s) => s.result === 'lost').length;
-  const priced = settled.filter((s) => s.units != null && s.result !== 'void');
+  const decided = (l) => l.filter((s) => s.result === 'won' || s.result === 'lost');
+  const wl = (l) => ({ won: l.filter((s) => s.result === 'won').length, lost: l.filter((s) => s.result === 'lost').length });
+  const conf = settled.filter(isConfident);
+  const tiers = { high: [], pick: [], lean: [] };
+  for (const s of settled) tiers[pickInfo(s)?.tier ?? 'lean'].push(s);
+  const d = decided(conf);
+  const units = d.reduce((a, s) => a + unitsOf(s), 0);
+  let streak = null;
+  for (const s of d) {
+    const r = s.result === 'won' ? 'W' : 'L';
+    if (!streak) streak = { r, n: 1 };
+    else if (streak.r === r) streak.n++;
+    else break;
+  }
+  const { won, lost } = wl(conf);
   return {
     won,
     lost,
     void: settled.filter((s) => s.result === 'void').length,
     hit: won + lost ? won / (won + lost) : null,
-    units: priced.length ? priced.reduce((a, s) => a + s.units, 0) : null,
+    units: d.length ? units : null,
+    roi: d.length ? units / d.length : null,
+    atBook: d.some((s) => s.units != null),
+    tiers: { high: wl(tiers.high), pick: wl(tiers.pick), lean: wl(tiers.lean) },
+    streak,
   };
 }
 
-/** Header metric for a record: units with odds, otherwise W-L. Red below 45%. */
+/** Header figure: net units, red when negative; W-L when there are no units. */
 export function recordMetric(t) {
-  const metric = t.units != null ? `${signed(t.units, 2)}u` : `${t.won}-${t.lost}`;
-  const cls = t.units != null ? (t.units < 0 ? 'neg' : '') : t.hit != null && t.hit < 0.45 ? 'neg' : '';
-  return { metric, cls };
+  if (t.units != null) return { metric: `${signed(t.units, 2)}u`, cls: t.units < 0 ? 'neg' : '' };
+  return { metric: `${t.won}-${t.lost}`, cls: t.hit != null && t.hit < 0.45 ? 'neg' : '' };
+}
+
+/** "23-19 · 54.8% hit · ROI +5.5%" */
+export function recordMeta(t) {
+  return [
+    `<b>${t.won}-${t.lost}</b>`,
+    t.hit != null ? `${pct(t.hit)} hit` : 'no results yet',
+    t.roi != null ? `<span title="${t.atBook ? 'Flat 1u at the bookmaker price' : 'Flat 1u at the fair price (1 ÷ probability). 0% means the model was exactly right about its chances; this is not bookmaker profit.'}">ROI ${signed(t.roi * 100)}%${t.atBook ? '' : ' at fair odds'}</span>` : '',
+  ]
+    .filter(Boolean)
+    .join(DOT);
+}
+
+// Results filters: result (all / won / lost) and tier (all / high / pick / lean).
+export const resultsFilter = { result: 'all', tier: 'all' };
+
+export function filterResults(list) {
+  return list.filter(
+    (s) =>
+      (resultsFilter.result === 'all' || s.result === resultsFilter.result) &&
+      (resultsFilter.tier === 'all' || (pickInfo(s)?.tier ?? 'lean') === resultsFilter.tier),
+  );
+}
+
+export function chipsHtml(t) {
+  const chip = (f, v, label) =>
+    `<button type="button" class="chip${resultsFilter[f] === v ? ' on' : ''}" data-f="${f}" data-v="${v}">${label}</button>`;
+  const rec = (x) => `<small>${x.won}-${x.lost}</small>`;
+  const streak = t.streak ? `<span class="streak ${t.streak.r === 'W' ? 'w' : 'l'}" title="Current streak of counted picks">${t.streak.r}${t.streak.n}</span>` : '';
+  return `<div class="chips" role="toolbar" aria-label="Filter results">
+    ${chip('result', 'all', 'All')}${chip('result', 'won', 'Won')}${chip('result', 'lost', 'Lost')}
+    <span class="chip-sep"></span>
+    ${chip('tier', 'high', `High ${rec(t.tiers.high)}`)}${chip('tier', 'pick', `Pick ${rec(t.tiers.pick)}`)}${chip('tier', 'lean', `No pick ${rec(t.tiers.lean)}`)}
+    ${streak}
+  </div>`;
+}
+
+/** Chip clicks update resultsFilter and call onChange. A second click on a tier clears it. */
+export function wireChips(container, onChange) {
+  container.addEventListener('click', (e) => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    e.stopPropagation();
+    const { f, v } = b.dataset;
+    resultsFilter[f] = f === 'tier' && resultsFilter.tier === v ? 'all' : v;
+    onChange();
+  });
 }
 
 /** Link to the results page, keeping ?lang. */
@@ -163,14 +266,51 @@ export function historyUrl(date) {
   return `history.html${s ? `?${s}` : ''}`;
 }
 
+/** Day summary from history/index.json as a tally-like record (older entries lack units). */
+export function dayRecord(d) {
+  const decided = d.won + d.lost;
+  return {
+    won: d.won,
+    lost: d.lost,
+    void: d.void,
+    hit: decided ? d.won / decided : null,
+    units: d.units ?? (d.v === 2 ? d.fairUnits : null),
+    roi: d.units != null && d.pricedCount ? d.units / d.pricedCount : d.v === 2 ? d.roi : null,
+    atBook: d.units != null,
+    lean: d.lean,
+  };
+}
+
+/** Several days added up. */
+export function sumDays(days) {
+  const t = { won: 0, lost: 0, void: 0, units: 0, hasUnits: false, atBook: false };
+  for (const d of days.map(dayRecord)) {
+    t.won += d.won;
+    t.lost += d.lost;
+    t.void += d.void;
+    if (d.units != null) {
+      t.units += d.units;
+      t.hasUnits = true;
+    }
+    t.atBook ||= d.atBook;
+  }
+  const decided = t.won + t.lost;
+  return { ...t, hit: decided ? t.won / decided : null, units: t.hasUnits ? t.units : null, roi: t.hasUnits && decided ? t.units / decided : null };
+}
+
 /** One day of the record: links to that day's full results. */
 export function dayRow(d, { current = false } = {}) {
-  const t = { won: d.won, lost: d.lost, void: d.void, hit: d.hitRate, units: d.units };
+  const t = dayRecord(d);
   const { metric, cls } = recordMetric(t);
   const counts = [`<b>${d.won}</b> won`, `<b>${d.lost}</b> lost`, d.void ? `<b>${d.void}</b> void` : ''].filter(Boolean).join(DOT);
+  const extra = [
+    t.hit != null ? `${pct(t.hit)} hit` : 'no results',
+    t.roi != null ? `ROI ${signed(t.roi * 100)}%` : '',
+    t.lean ? `${t.lean.won + t.lean.lost} no-pick` : '',
+  ].filter(Boolean).join(DOT);
   return `<a class="row dayrow${current ? ' current' : ''}" href="${historyUrl(d.date)}"${current ? ' aria-current="page"' : ''}>
-    <div class="z-left"><div class="stack"><div class="title">${esc(dayLabel(dateOfKey(d.date)))}</div><div class="sub">${d.n} settled pick${d.n === 1 ? '' : 's'}</div></div></div>
-    <div class="z-mid"><div class="title">${counts}</div><div class="sub">${t.hit != null ? `${pct(t.hit)} hit rate` : 'no results'}</div></div>
+    <div class="z-left"><div class="stack"><div class="title">${esc(dayLabel(dateOfKey(d.date)))}</div><div class="sub">${d.n} counted pick${d.n === 1 ? '' : 's'}</div></div></div>
+    <div class="z-mid"><div class="title">${counts}</div><div class="sub">${extra}</div></div>
     <div class="z-right"><span class="metric ${cls}">${metric}</span><span class="hint">all results${ICON.arrow}</span></div>
   </a>`;
 }

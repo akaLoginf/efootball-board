@@ -5,11 +5,13 @@
 import {
   DOT,
   ICON,
+  chipsHtml,
   clockFmt,
   dayKey,
   dayLabel,
   dayRow,
   esc,
+  filterResults,
   group,
   historyUrl,
   leftZone,
@@ -17,12 +19,15 @@ import {
   midZone,
   pct,
   pickInfo,
+  recordMeta,
   recordMetric,
   settledRow,
   signed,
+  sumDays,
   tally,
   timeFmt,
   tooltip,
+  wireChips,
   wireGroups,
 } from './render.js';
 
@@ -97,23 +102,23 @@ function render() {
     html.push(group(`day:${k}`, dayLabel(date), meta, metric, high || posEv.length ? '' : 'neutral', rows.map((r) => upcomingRow(r, now)).join('')));
   }
 
-  // Latest settled picks.
+  // Latest settled picks: record over the whole list, rows narrowed by the chips.
   if (settled.length) {
     const t = tally(settled);
     const { metric, cls } = recordMetric(t);
-    const meta = `latest ${settled.length}${DOT}${t.hit != null ? `${pct(t.hit)} hit rate` : 'no results yet'}`;
+    const meta = `latest ${settled.length}${DOT}${recordMeta(t)}`;
+    const shown = filterResults(settled);
+    const rows = shown.length ? shown.map(settledRow).join('') : '<p class="empty">No results for this filter.</p>';
     const more = `<a class="row more" href="${historyUrl()}">All results by day${ICON.arrow}</a>`;
-    html.push(group('results', 'Results', meta, metric, cls, settled.map(settledRow).join('') + more));
+    html.push(group('results', 'Results', meta, metric, cls, chipsHtml(t) + rows + more));
   }
 
   // Record of each day (full days, not just the latest picks).
   const history = q ? [] : (board.history ?? []);
   if (history.length) {
-    const won = history.reduce((a, d) => a + d.won, 0);
-    const lost = history.reduce((a, d) => a + d.lost, 0);
-    const hit = won + lost ? won / (won + lost) : null;
-    const meta = `${history.length} day${history.length === 1 ? '' : 's'}${DOT}${hit != null ? `${pct(hit)} hit rate` : 'no results yet'}`;
-    const { metric, cls } = recordMetric({ won, lost, hit, units: history.some((d) => d.units != null) ? history.reduce((a, d) => a + (d.units ?? 0), 0) : null });
+    const t = sumDays(history);
+    const { metric, cls } = recordMetric(t);
+    const meta = `${history.length} day${history.length === 1 ? '' : 's'}${DOT}${recordMeta(t)}`;
     html.push(group('daily', 'Daily record', meta, metric, cls, history.map((d) => dayRow(d)).join('')));
   }
 
@@ -123,6 +128,7 @@ function render() {
 }
 
 wireGroups(els.feed);
+wireChips(els.feed, render);
 
 // --------------------------------------------------------------- status --
 

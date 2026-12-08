@@ -107,9 +107,11 @@ Odds blending isn't covered, because the data has no historical odds.
 - **Left:** kickoff time, `Team (Player) vs Team (Player)`, then the tournament and the H2H W-D-L (`+` while older meetings are still loading).
 - **Middle:** the pick (`… To Win` or `Draw`) with its fair odds `@1/p` in gold, or the bookmaker price when odds are loaded. Below it, the full 1X2 breakdown.
 - **Right:** the tier pill (`HIGH` ≥ 55%, `PICK` ≥ 45%, `LEAN` below) and a metric. Without odds the metric is the pick's margin over the next most likely outcome; with odds it is the expected value against the bookmaker price.
-- **Results:** the latest 60 settled picks from the last 12 hours: `WON` / `LOST` / `VOID`, with the final score. With odds, flat 1-unit P/L is shown; without odds, the score and hit rate.
-- **Daily record:** the full win-loss record of each of the last 14 days. Click a day for every pick of that day.
-- **Results page** (`history.html`): every settled pick of a day, its record by confidence tier, and every archived day. Days run midnight to midnight in the publishing device's time zone.
+- **Results:** the latest 60 settled picks from the last 12 hours, one compact row each, with the final score and `WON` / `LOST`. In the 1X2 line the outcome that actually happened is highlighted. Chips filter by result (won/lost) and tier, and show each tier's record and the current streak.
+  - The record counts **HIGH and PICK picks only** (≥ 45%). Picks under 45% are shown greyed as `NO PICK` and kept out of the record.
+  - **Units and ROI**: flat 1u stake at the bookmaker price when odds are loaded, otherwise at the fair price (1 ÷ probability). At fair odds a perfectly calibrated model averages 0% ROI, so the figure shows whether picks won more or less often than the model said. It is a model check, not bookmaker profit.
+- **Daily record:** each of the last 14 days: record, hit rate, ROI and units. Click a day for every pick of that day.
+- **Results page** (`history.html`): every settled pick of a day with record, hit rate, units, ROI and the no-pick record, the same filters, and every archived day. It refreshes itself every minute and highlights new results. Days run midnight to midnight in the publishing device's time zone.
 
 ## Deployment
 

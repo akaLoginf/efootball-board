@@ -9,7 +9,7 @@
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { summarize } from './picks.js';
+import { daySummary } from './picks.js';
 
 /** YYYY-MM-DD in the local time zone. */
 export const localDate = (iso) => {
@@ -73,6 +73,7 @@ export class PicksHistory {
     const index = await readJson(join(this.dir, 'index.json'), { days: [] });
     const days = new Map(index.days.map((d) => [d.date, d]));
     let changed = 0;
+    let indexDirty = false;
     for (const [date, picks] of byDay) {
       const path = join(this.dir, `${date}.json`);
       const file = await readJson(path, { date, picks: [] });
@@ -90,12 +91,20 @@ export class PicksHistory {
           changed++;
         }
       }
-      if (!dirty && days.has(date)) continue;
+      if (!dirty && days.get(date)?.v === 2) continue;
       file.picks.sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
-      await writeJson(path, file);
-      days.set(date, { date, n: file.picks.length, ...summarize(file.picks) });
+      if (dirty) await writeJson(path, file);
+      days.set(date, { date, ...daySummary(file.picks) });
+      indexDirty = true;
     }
-    if (changed || days.size !== index.days.length) {
+    // Days not touched by this batch but summarised by an older version: redo them.
+    for (const [date, d] of days) {
+      if (d.v === 2) continue;
+      const file = await readJson(join(this.dir, `${date}.json`), null);
+      if (file) days.set(date, { date, ...daySummary(file.picks) });
+      indexDirty = true;
+    }
+    if (indexDirty || changed || days.size !== index.days.length) {
       await writeJson(join(this.dir, 'index.json'), { days: [...days.values()].sort((a, b) => b.date.localeCompare(a.date)) });
     }
     return changed;

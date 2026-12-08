@@ -56,3 +56,43 @@ test('localDate uses the local calendar day', () => {
   assert.equal(localDate(new Date(2026, 0, 2, 23, 59).toISOString()), '2026-01-02');
   assert.equal(localDate(new Date(2026, 0, 3, 0, 1).toISOString()), '2026-01-03');
 });
+
+test('daySummary counts confident picks only and prices units at fair odds', async () => {
+  const { daySummary } = await import('../src/lib/picks.js');
+  const t = new Date(2026, 11, 8, 12).toISOString();
+  const s = daySummary([
+    pick(1, t, 'won', { probs: { home: 0.5, draw: 0.2, away: 0.3 } }), // fair 2.00: +1u
+    pick(2, t, 'lost', { probs: { home: 0.6, draw: 0.2, away: 0.2 } }), // -1u
+    pick(3, t, 'won', { probs: { home: 0.4, draw: 0.3, away: 0.3 } }), // lean: not counted
+    pick(4, t, 'lost', { probs: { home: 0.42, draw: 0.3, away: 0.28 } }), // lean
+  ]);
+  assert.equal(s.won, 1);
+  assert.equal(s.lost, 1);
+  assert.equal(s.n, 2);
+  assert.equal(s.fairUnits, 0);
+  assert.equal(s.roi, 0);
+  assert.deepEqual(s.lean, { won: 1, lost: 1 });
+  assert.equal(s.total, 4);
+  assert.equal(s.v, 2);
+});
+
+test('index entries from an older version are re-summarised', async () => {
+  const { writeFile, mkdir } = await import('node:fs/promises');
+  const dir = await mkdtemp(join(tmpdir(), 'history-'));
+  try {
+    const t = new Date(2026, 11, 8, 12).toISOString();
+    const t2 = new Date(2026, 11, 9, 12).toISOString();
+    const d = localDate(t);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${d}.json`), JSON.stringify({ date: d, picks: [pick(1, t, 'won'), pick(2, t, 'won', { probs: { home: 0.4, draw: 0.3, away: 0.3 } })] }));
+    await writeFile(join(dir, 'index.json'), JSON.stringify({ days: [{ date: d, n: 2, won: 2, lost: 0 }] }));
+    const h = new PicksHistory(dir);
+    await h.archive([pick(3, t2, 'lost')]); // touches another day only
+    const old = (await h.days()).find((x) => x.date === d);
+    assert.equal(old.v, 2);
+    assert.equal(old.won, 1); // the lean win no longer counts
+    assert.equal(old.lean.won, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -1,22 +1,27 @@
-// Results page: every settled pick of one day, the day's record by confidence
-// tier, and the record of every archived day. Reads history/index.json and
+// Results page: every settled pick of one day with its record, units and ROI,
+// filters by result and tier, and the record of every archived day. Reads history/index.json and
 // history/YYYY-MM-DD.json (written by the build, see src/lib/history.js).
 
 import {
   DOT,
+  chipsHtml,
   clockFmt,
   dateOfKey,
   dayLabel,
   dayRow,
   esc,
+  filterResults,
   group,
   historyUrl,
   matches,
   pct,
-  pickInfo,
+  recordMeta,
   recordMetric,
   settledRow,
+  signed,
+  sumDays,
   tally,
+  wireChips,
   wireGroups,
 } from './render.js';
 
@@ -49,18 +54,15 @@ function renderNav() {
   els.nav.innerHTML = `${link(older, '‹ Older')}<h1>${date ? esc(dayLabel(dateOfKey(date))) : 'Results'}</h1>${link(newer, 'Newer ›')}`;
 }
 
-function renderTiers(list) {
-  const tiers = { high: [], pick: [], lean: [] };
-  for (const p of list) tiers[pickInfo(p)?.tier ?? 'lean'].push(p);
-  const box = (name, sub, items) => {
-    const t = tally(items);
-    const v = t.won + t.lost ? `${t.won}-${t.lost}` : '–';
-    return `<div class="tier"><span class="k">${name}</span><span class="v ${t.hit != null && t.hit < 0.45 ? 'neg' : ''}">${v}</span><span class="s">${sub}${t.hit != null ? `${DOT}${pct(t.hit)}` : ''}</span></div>`;
-  };
+/** Summary boxes: record, hit rate, units and ROI, and the no-pick record. */
+function renderSummary(t) {
+  const box = (k, v, sub, neg) => `<div class="tier"><span class="k">${k}</span><span class="v ${neg ? 'neg' : ''}">${v}</span><span class="s">${sub}</span></div>`;
+  const fair = !t.atBook;
   els.tiers.innerHTML = [
-    box('High', '≥ 55%', tiers.high),
-    box('Pick', '45–55%', tiers.pick),
-    box('Lean', '< 45%', tiers.lean),
+    box('Record', `${t.won}-${t.lost}`, `HIGH + PICK picks${t.void ? `${DOT}${t.void} void` : ''}`, false),
+    box('Hit rate', t.hit != null ? pct(t.hit) : '–', `High ${t.tiers.high.won}-${t.tiers.high.lost}${DOT}Pick ${t.tiers.pick.won}-${t.tiers.pick.lost}`, t.hit != null && t.hit < 0.45),
+    box('Units', t.units != null ? `${signed(t.units, 2)}u` : '–', t.roi != null ? `ROI ${signed(t.roi * 100)}%${fair ? ' at fair odds' : ''}` : 'flat 1u stake', t.units != null && t.units < 0),
+    box('No pick', `${t.tiers.lean.won}-${t.tiers.lean.lost}`, 'under 45%, not counted', false),
   ].join('');
 }
 
@@ -68,20 +70,20 @@ function render() {
   const q = els.filter.value.trim().toLowerCase();
   const list = picks.filter(matches(q));
   renderNav();
-  renderTiers(list);
+  const t = tally(list);
+  renderSummary(t);
   const html = [];
   if (list.length) {
-    const t = tally(list);
     const { metric, cls } = recordMetric(t);
-    const meta = `${list.length} settled${DOT}${t.hit != null ? `${pct(t.hit)} hit rate` : 'no results'}${t.void ? `${DOT}${t.void} void` : ''}`;
-    html.push(group('history:day', date ? dayLabel(dateOfKey(date)) : 'Results', meta, metric, cls, list.map(settledRow).join('')));
+    const meta = `${list.length} settled${DOT}${recordMeta(t)}`;
+    const shown = filterResults(list);
+    const rows = shown.length ? shown.map(settledRow).join('') : '<p class="empty">No results for this filter.</p>';
+    html.push(group('history:day', date ? dayLabel(dateOfKey(date)) : 'Results', meta, metric, cls, chipsHtml(t) + rows));
   }
   if (days.length && !q) {
-    const won = days.reduce((a, d) => a + d.won, 0);
-    const lost = days.reduce((a, d) => a + d.lost, 0);
-    const hit = won + lost ? won / (won + lost) : null;
-    const { metric, cls } = recordMetric({ won, lost, hit, units: days.some((d) => d.units != null) ? days.reduce((a, d) => a + (d.units ?? 0), 0) : null });
-    const meta = `${days.length} day${days.length === 1 ? '' : 's'}${DOT}${hit != null ? `${pct(hit)} hit rate` : 'no results'}`;
+    const all = sumDays(days);
+    const { metric, cls } = recordMetric(all);
+    const meta = `${days.length} day${days.length === 1 ? '' : 's'}${DOT}${recordMeta(all)}`;
     html.push(group('history:days', 'All days', meta, metric, cls, days.map((d) => dayRow(d, { current: d.date === date })).join('')));
   }
   els.feed.innerHTML = html.join('');
@@ -154,4 +156,5 @@ document.addEventListener('visibilitychange', () => {
 
 els.filter.addEventListener('input', render);
 wireGroups(els.feed);
+wireChips(els.feed, render);
 load();
