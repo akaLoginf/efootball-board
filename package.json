@@ -13,6 +13,8 @@
     "board": "node src/cli.js board",
     "inspect": "node src/cli.js inspect",
     "backtest": "node src/backtest/run.js",
+    "backtest:ratings": "node src/backtest/ratings-eval.js",
+    "backtest:live": "node src/backtest/live-check.js",
     "test": "node --test test/*.test.js"
   }
 }

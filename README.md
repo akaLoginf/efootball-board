@@ -13,6 +13,8 @@ npm run board        # one-off board printed to the terminal
 npm run inspect      # probe every ESportsBattle endpoint and print its JSON shape
 npm test             # unit tests
 npm run backtest     # walk-forward backtest + weight tuning -> reports/backtest.md
+npm run backtest:ratings  # goal ratings vs the H2H/form model -> see reports/ratings-backtest.md
+npm run backtest:live     # score the live board's settled picks against the backtest on the same matches
 ```
 
 ## Layout
@@ -26,6 +28,8 @@ src/providers/betsapi.js       BetsAPI provider + odds (untested, needs token)
 src/providers/index.js         Provider/odds-source factory, odds file, cross-provider fixture matching
 src/engine/h2h.js              W-D-L tallies, recency decay
 src/engine/probability.js      Laplace smoothing, form model, blend, de-vig (multiplicative/power/Shin), prediction
+src/engine/ratings.js          Goal-based player ratings (online Poisson attack/defence model)
+src/lib/ratings-loader.js      Replays the last RATINGS_DAYS of finished matches into ratings for the live board
 src/lib/picks.js               Picks ledger: stores pre-kickoff picks, settles WON/LOST/VOID
 src/lib/file-store.js          Disk cache for finished tournaments
 src/pipeline.js                fixtures -> H2H + form + odds -> board rows
@@ -60,15 +64,20 @@ Notes:
 
 ## Model
 
-For home player A vs away player B:
+For home player A vs away player B, two models are blended: goal ratings (90%) and an H2H/form model (10%).
+
+**Goal ratings** (`src/engine/ratings.js`). Every player has an attack and a defence rating, and every league (format, e.g. Volta Premier League) has its own scoring rate and home advantage. Expected goals are `λ_A = exp(league + home + attack_A − defence_B)` and `λ_B = exp(league + attack_B − defence_A)`. Goals are treated as Poisson, which gives P(1), P(X), P(2), with the draw share scaled by `drawBoost` (1.1). After every finished match the ratings take a small step toward the actual score, so a 7-1 counts for more than a 4-3. The live board replays the last 12 days (about 14,000 matches) on each build from a disk cache, which takes a few seconds.
+
+**H2H/form model:**
 
 1. **Player rates**: recent W/D/L from A's last `FORM_TOURNAMENTS` tournaments (recency-weighted), shrunk toward the career rate with `FORM_PRIOR_STRENGTH` pseudo-matches.
 2. **Form estimate**: `P1 = (A.win + B.loss)/2`, `PX = (A.draw + B.draw)/2`, `P2 = (B.win + A.loss)/2`.
 3. **H2H estimate**: Laplace smoothing of the recency-weighted record, `(count + α) / (n + 3α)`.
 4. **Blend**: H2H weight `= H2H_MAX_WEIGHT · n / (n + H2H_HALF_SATURATION)`. It grows with sample size and caps out.
 5. **Calibration**: `p^SHARPNESS`, renormalized. The backtest found the plain blend under-confident.
-6. **Odds** (optional): de-vig with `DEVIG_METHOD`, then `final = MARKET_WEIGHT · market + (1 − MARKET_WEIGHT) · model`.
-7. **Badge**: `PREDICTION_MODE=max` shows the most likely outcome. `edge` shows the outcome where the model most exceeds the market (≥ `MIN_EDGE`) and falls back to max.
+6. **Ratings blend**: `model = RATINGS_WEIGHT · ratings + (1 − RATINGS_WEIGHT) · H2H/form`.
+7. **Odds** (optional): de-vig with `DEVIG_METHOD`, then `final = MARKET_WEIGHT · market + (1 − MARKET_WEIGHT) · model`.
+8. **Badge**: `PREDICTION_MODE=max` shows the most likely outcome. `edge` shows the outcome where the model most exceeds the market (≥ `MIN_EDGE`) and falls back to max.
 
 ## Backtest
 
@@ -86,6 +95,10 @@ npm run backtest -- --days 21 --warmup 5 --no-tune
    - the tuned parameters as env vars.
 
 Odds blending isn't covered, because the data has no historical odds.
+
+`npm run backtest:ratings` tunes and scores the goal ratings on the same walk-forward samples. On 12 days (14.2k matches) the 0.9/0.1 blend scored a holdout log loss of 0.987 against 0.994 for the H2H/form model alone. The best ratings move slowly: player strength is stable, and a short-term "today's form" rating added nothing ([reports/ratings-backtest.md](reports/ratings-backtest.md)).
+
+`npm run backtest:live -- .cache/picks.json` checks the live board against the backtest: it rescores the board's settled picks with the backtest pipeline, so a gap between the two would point to a bug in the live data path.
 
 ## The feed
 
@@ -115,6 +128,6 @@ If a build fails (API down, Cloudflare challenge), the last good board is publis
 
 ## Config (env vars)
 
-`PORT` 3000 · `REFRESH_SEC` 30 · `HORIZON_MIN` 75 · `RATE_PER_SEC` 6 · `HTTP_CONCURRENCY` 8 · `HTTP_TIMEOUT_MS` 20000 · `H2H_MAX_PAGES` 60 · `H2H_PAGES_PER_SYNC` 4 · `FORM_TOURNAMENTS` 4 · `LAPLACE_ALPHA` 2 · `H2H_HALF_LIFE_DAYS` 120 · `FORM_HALF_LIFE_DAYS` 3 · `FORM_PRIOR_STRENGTH` 25 · `H2H_MAX_WEIGHT` 0.8 · `H2H_HALF_SATURATION` 60 · `SHARPNESS` 1.2 · `DEVIG_METHOD` power · `MARKET_WEIGHT` 0.65 · `PREDICTION_MODE` max · `MIN_EDGE` 0.02
+`PORT` 3000 · `REFRESH_SEC` 30 · `HORIZON_MIN` 75 · `RATE_PER_SEC` 6 · `HTTP_CONCURRENCY` 8 · `HTTP_TIMEOUT_MS` 20000 · `H2H_MAX_PAGES` 60 · `H2H_PAGES_PER_SYNC` 4 · `FORM_TOURNAMENTS` 4 · `LAPLACE_ALPHA` 2 · `H2H_HALF_LIFE_DAYS` 120 · `FORM_HALF_LIFE_DAYS` 3 · `FORM_PRIOR_STRENGTH` 25 · `H2H_MAX_WEIGHT` 0.8 · `H2H_HALF_SATURATION` 60 · `SHARPNESS` 1.2 · `RATINGS` 1 (0 = off) · `RATINGS_WEIGHT` 0.9 · `RATINGS_DAYS` 12 · `DEVIG_METHOD` power · `MARKET_WEIGHT` 0.65 · `PREDICTION_MODE` max · `MIN_EDGE` 0.02
 
 In the browser, `?lang=pt-BR` switches number and time formatting (e.g. `18,4%`).

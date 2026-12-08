@@ -59,6 +59,19 @@ export function loadConfig(env = process.env) {
       sharpness: num(env.SHARPNESS, 1.2), // power calibration p^k (1 = off); the untuned blend was under-confident
     },
 
+    // Goal-based player ratings (src/engine/ratings.js), blended with the model above.
+    // Tuned by `npm run backtest:ratings`: 0.9 ratings + 0.1 H2H/form had the best holdout log loss.
+    ratings: {
+      enabled: env.RATINGS !== '0',
+      weight: num(env.RATINGS_WEIGHT, 0.9), // share of the goal ratings in the model probability
+      days: num(env.RATINGS_DAYS, 12), // history replayed into the ratings
+      cachePath: env.RATINGS_CACHE || '.cache/backtest/tournaments.json', // shared with the backtest
+      params: {
+        ...(env.RATINGS_LR ? { lr: Number(env.RATINGS_LR) } : {}),
+        ...(env.RATINGS_DRAW_BOOST ? { drawBoost: Number(env.RATINGS_DRAW_BOOST) } : {}),
+      },
+    },
+
     market: {
       devigMethod: env.DEVIG_METHOD || 'power', // multiplicative | power | shin
       weight: num(env.MARKET_WEIGHT, 0.65), // share of de-vigged market in the final probability
