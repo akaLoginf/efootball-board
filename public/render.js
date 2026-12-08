@@ -127,7 +127,7 @@ export function settledRow(s) {
       : s.score
         ? `<span class="metric ${s.result === 'lost' ? 'neg' : ''}">${s.score.home}-${s.score.away}</span>`
         : '<span class="metric neutral">–</span>';
-  return `<article class="row settled ${s.result}" title="${esc(tooltip(s, info))}">
+  return `<article class="row settled ${s.result}" data-id="${esc(s.id)}" title="${esc(tooltip(s, info))}">
     ${leftZone(s, score)}${midZone(s, info)}
     <div class="z-right">${pill}${metric}<span class="hint">${ICON.lock}settled</span></div>
   </article>`;

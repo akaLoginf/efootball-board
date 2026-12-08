@@ -4,6 +4,7 @@
 
 import {
   DOT,
+  clockFmt,
   dateOfKey,
   dayLabel,
   dayRow,
@@ -24,9 +25,15 @@ const els = { feed: $('feed'), status: $('status'), banner: $('banner'), empty: 
 const lang = new URLSearchParams(location.search).get('lang');
 if (lang) $('home').href = `./?lang=${encodeURIComponent(lang)}`;
 
+const POLL_SEC = 60; // the board publishes every ~10 min; a minute keeps the page close behind
+
 let days = [];
 let date = new URLSearchParams(location.search).get('date');
+let follow = !date; // no day chosen: stay on the newest day, also across midnight
 let picks = [];
+let signature = '';
+let known = null; // pick ids already shown, to flag new results
+let timer = null;
 
 const getJson = async (url) => {
   const res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
@@ -82,19 +89,43 @@ function render() {
   els.empty.textContent = q ? 'No matches for that filter.' : 'No settled picks for this day.';
 }
 
-async function load() {
+/** Mark results that arrived since the last refresh. */
+function flagNew() {
+  const ids = new Set(picks.map((p) => String(p.id)));
+  if (known) {
+    for (const row of els.feed.querySelectorAll('article[data-id]')) {
+      if (!known.has(row.dataset.id)) row.classList.add('fresh');
+    }
+  }
+  known = ids;
+}
+
+async function load({ quiet = false } = {}) {
+  clearTimeout(timer);
   try {
     days = (await getJson('history/index.json')).days ?? [];
-    if (!date || !days.some((d) => d.date === date)) date = days[0]?.date ?? null;
+    if (follow || !days.some((d) => d.date === date)) {
+      const next = days[0]?.date ?? null;
+      if (next !== date) known = null; // a different day: nothing is "new"
+      date = next;
+    }
     picks = date ? ((await getJson(`history/${date}.json`)).picks ?? []) : [];
     els.banner.hidden = true;
-    els.status.textContent = `${days.length} day${days.length === 1 ? '' : 's'} archived`;
+    els.status.classList.remove('err');
+    els.status.textContent = `Updated ${clockFmt.format(new Date())} · ${days.length} day${days.length === 1 ? '' : 's'} archived`;
   } catch (e) {
     els.banner.hidden = false;
-    els.banner.textContent = `Can't load results (${e.message}).`;
-    els.status.textContent = '';
+    els.banner.textContent = `Can't load results (${e.message}). Retrying…`;
+    els.status.classList.add('err');
   }
-  render();
+  // Re-render only when something changed, so hovering and reading aren't disturbed.
+  const sig = `${date}|${JSON.stringify(days)}|${picks.length}|${picks[0]?.id}|${picks.map((p) => p.result).join('')}`;
+  if (!quiet || sig !== signature) {
+    signature = sig;
+    render();
+    flagNew();
+  }
+  timer = setTimeout(() => load({ quiet: true }), POLL_SEC * 1000);
 }
 
 // Day links switch in place, without a full reload.
@@ -105,13 +136,20 @@ document.addEventListener('click', (e) => {
   if (!next) return;
   e.preventDefault();
   date = next;
+  follow = next === days[0]?.date; // picking today keeps following new days
+  known = null;
   history.pushState(null, '', historyUrl(date));
   load();
   window.scrollTo({ top: 0 });
 });
 window.addEventListener('popstate', () => {
   date = new URLSearchParams(location.search).get('date');
+  follow = !date;
+  known = null;
   load();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') load({ quiet: true });
 });
 
 els.filter.addEventListener('input', render);
