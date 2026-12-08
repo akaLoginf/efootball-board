@@ -1,0 +1,12 @@
+# Runs efootball-board.service 2 min after boot, then 10 min after each run finishes,
+# so runs never overlap, even when a cold first build takes longer than 10 min.
+[Unit]
+Description=Publish the eFootball board every 10 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

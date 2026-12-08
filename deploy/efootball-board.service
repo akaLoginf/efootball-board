@@ -1,0 +1,14 @@
+# systemd user service: one build + publish. Triggered by efootball-board.timer.
+# Install: see docs/home-device.md
+[Unit]
+Description=Build and publish the eFootball board to GitHub Pages
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/efootball-board
+# Pick up code pushed to main. A failed pull (e.g. no network) doesn't stop the publish.
+ExecStartPre=-/usr/bin/git pull --ff-only -q
+ExecStart=/usr/bin/env node src/publish.js
+TimeoutStartSec=30min

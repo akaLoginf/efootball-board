@@ -2,7 +2,7 @@
 
 A feed of upcoming ESportsBattle eFootball matches. Each row shows the pick with its fair odds, the 1X2 probabilities, the H2H W-D-L record and a confidence tier. Picks are settled as WON/LOST once the result is in. The page refreshes itself.
 
-The live board is published to GitHub Pages by a scheduled GitHub Action (see [Deployment](#deployment)).
+Live board: https://akaloginf.github.io/efootball-board/, published from a home device (see [Deployment](#deployment)).
 
 Needs Node 20 or later. There are no npm dependencies.
 
@@ -30,6 +30,8 @@ src/lib/picks.js               Picks ledger: stores pre-kickoff picks, settles W
 src/lib/file-store.js          Disk cache for finished tournaments
 src/pipeline.js                fixtures -> H2H + form + odds -> board rows
 src/build-static.js            One-shot build to site/ for static hosting
+src/publish.js                 Build + force-push site/ to gh-pages (home device)
+deploy/                        systemd service + timer for the home device
 src/backtest/                  dataset download, walk-forward samples, scoring rules, tuner/report CLI
 server.js                      Background refresher + GET /api/board + static UI
 public/                        Dashboard (vanilla JS, no build step)
@@ -95,16 +97,15 @@ Odds blending isn't covered, because the data has no historical odds.
 
 ## Deployment
 
-`.github/workflows/board.yml` runs every 10 minutes (GitHub often starts scheduled runs late) and on every push to `main`:
+ESportsBattle's API is behind Cloudflare, which blocks GitHub's servers, so GitHub Actions can't build the board. Instead an always-on device on a home connection runs `npm run publish:board` every 10 minutes. That builds the board and force-pushes `site/` to the `gh-pages` branch, which GitHub Pages serves. The device pulls `main` before each run, so code pushed here goes live on its own.
 
-1. Restores `.cache/` (H2H history, finished tournaments, picks ledger, last good board) from the Actions cache.
-2. Runs the unit tests.
-3. Runs `src/build-static.js`, which writes `site/` and `site/board.json`.
-4. Saves `.cache/` and deploys `site/` to GitHub Pages.
+Setup for a Raspberry Pi / Linux, an Android phone (Termux) or a Windows PC: **[docs/home-device.md](docs/home-device.md)**.
 
-If a build fails (API down, Cloudflare challenge), the last good board is published again with an error banner, and the run is marked failed so GitHub notifies you. Start a run by hand from the Actions tab (**Build board → Run workflow**).
+- `npm run publish:board`: build and publish once (for a systemd timer, cron or Task Scheduler).
+- `npm run publish:loop`: build and publish every `PUBLISH_INTERVAL_MIN` minutes, forever.
+- `.github/workflows/ci.yml`: runs the unit tests on every push. It does not build or deploy.
 
-To add odds in CI, store `BETSAPI_TOKEN` as a repository secret and pass it in the workflow's `env:` together with `ODDS_SOURCE=betsapi`.
+If a build fails (API down, Cloudflare challenge), the last good board is published again with an error banner. If the device stops publishing, the page shows a "built N minutes ago" warning after 45 minutes.
 
 ## Odds
 

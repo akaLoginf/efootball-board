@@ -5,3 +5,5 @@ data/odds.json
 reports/backtest.json
 .claude/
 *.tmp
+.env
+publish.log
