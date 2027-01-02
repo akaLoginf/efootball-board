@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Results · eFootball Picks</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <div class="toolbar">
+      <a class="brand" href="./" id="home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>eFootball Picks</span>
+        <span class="back">· Results</span>
+      </a>
+      <div class="tools">
+        <label class="search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+          <input id="filter" type="search" placeholder="Filter player or team" autocomplete="off" aria-label="Filter player or team">
+        </label>
+        <span class="status" id="status" aria-live="polite">Loading…</span>
+      </div>
+    </div>
+
+    <div class="banner" id="banner" hidden></div>
+    <nav class="daynav" id="daynav" aria-label="Day"></nav>
+    <div class="tiers" id="tiers"></div>
+    <div id="feed"></div>
+    <p class="empty" id="empty" hidden>No settled picks for this day.</p>
+
+    <p class="foot">Every pick the board made before kickoff, settled from the final score. Days run midnight to midnight in the publishing device's time zone. The record counts HIGH (≥ 55%) and PICK (45–55%) picks; picks under 45% are shown as "No pick" and not counted. Units are a flat 1u stake at the bookmaker price when odds are loaded, otherwise at the fair price (1 ÷ probability). At fair odds a perfectly calibrated model averages 0% ROI, so positive means picks won more often than the model said. It is a model check, not bookmaker profit.</p>
+  </main>
+  <script type="module" src="history.js"></script>
+</body>
+</html>

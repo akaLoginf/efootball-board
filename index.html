@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>eFootball Picks</title>
+  <meta name="board-url" content="board.json">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <div class="toolbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>eFootball Picks</span>
+      </div>
+      <div class="tools">
+        <label class="search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+          <input id="filter" type="search" placeholder="Filter player or team" autocomplete="off" aria-label="Filter player or team">
+        </label>
+        <span class="status" id="status" aria-live="polite">Loading…</span>
+      </div>
+    </div>
+
+    <div class="banner" id="banner" hidden></div>
+    <div id="feed"></div>
+    <p class="empty" id="empty" hidden>No upcoming matches in the window.</p>
+
+    <p class="foot">Probabilities come mostly from goal-based player ratings (expected goals from each player's attack and defence), blended with each pair's H2H record and recent form, tuned by backtest. Gold prices are fair odds (1 ÷ probability), or the bookmaker price when odds are loaded. The right-hand figure is the pick's margin over the next most likely outcome, or its expected value against the bookmaker when odds are loaded. Hover a row for the full breakdown. <a href="history.html" class="foot-link">All results by day ›</a></p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
